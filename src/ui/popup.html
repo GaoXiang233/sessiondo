@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>sessiondo</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 12px;
+        width: 260px;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      }
+      button {
+        width: 100%;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid rgba(0, 0, 0, 0.15);
+        background: #111827;
+        color: white;
+        cursor: pointer;
+      }
+      .muted {
+        margin-top: 10px;
+        color: #6b7280;
+        font-size: 12px;
+        line-height: 1.4;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="open" type="button">打开 sessiondo</button>
+    <div class="muted">
+      入口在扩展的“选项”页（options_page）。<br />
+      如需采集，请先在设置里授予站点权限。
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

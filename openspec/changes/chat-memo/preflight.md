@@ -1,4 +1,4 @@
-# Preflight：Chat Memo 浏览器插件（chat-memo）
+# Preflight：sessiondo 浏览器插件（chat-memo）
 
 ## Questions
 1) **MVP 平台范围与域名边界是什么？**是否必须同时支持 ChatGPT/Claude/Gemini；各平台对应的具体站点域名（例如 ChatGPT 的 `chat.openai.com` 与 `chatgpt.com` 等）请明确；是否仅支持网页端（不考虑桌面/移动端）。
@@ -25,7 +25,7 @@
 ## Answers
 
 1、同时支持 ChatGPT/Claude/Gemini/Deepseek，具体域名你可以互联网查找官方网站，目前只考虑网页端
-2、采集策略与约束能实现chat memo对应的功能就可以。悬浮提示
-3、标题+时间；优先实现chat memo对应的功能就可以。
-4、优先实现chat memo对应的功能就可以。
-5、优先实现chat memo对应的功能就可以。
+2、采集策略与约束能实现 sessiondo 对应的功能就可以。悬浮提示
+3、标题+时间；优先实现 sessiondo 对应的功能就可以。
+4、优先实现 sessiondo 对应的功能就可以。
+5、优先实现 sessiondo 对应的功能就可以。

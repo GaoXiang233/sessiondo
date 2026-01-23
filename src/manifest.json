@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "sessiondo",
+  "version": "0.1.0",
+  "description": "自动归档多 AI 网站对话，本地检索、整理与导出。",
+  "action": {
+    "default_title": "sessiondo"
+  },
+  "options_page": "ui/app.html",
+  "side_panel": {
+    "default_path": "ui/panel.html"
+  },
+  "background": {
+    "service_worker": "background/service-worker.js"
+  },
+  "permissions": ["storage", "downloads", "permissions", "sidePanel", "scripting"],
+  "optional_host_permissions": [
+    "https://chat.openai.com/*",
+    "https://chatgpt.com/*",
+    "https://claude.ai/*",
+    "https://gemini.google.com/*",
+    "https://chat.deepseek.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chat.openai.com/*",
+        "https://chatgpt.com/*",
+        "https://claude.ai/*",
+        "https://gemini.google.com/*",
+        "https://chat.deepseek.com/*"
+      ],
+      "js": ["content/content-script.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

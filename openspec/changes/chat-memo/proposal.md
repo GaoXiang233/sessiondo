@@ -1,4 +1,4 @@
-# 变更提案：Chat Memo 浏览器插件（chat-memo）
+# 变更提案：sessiondo 浏览器插件（chat-memo）
 
 - 变更标识：`chat-memo`
 - PRD 来源：`chat-memo-prd.md`
@@ -22,4 +22,3 @@
 
 ## 相关文档
 - Preflight：`openspec/changes/chat-memo/preflight.md`
-

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>sessiondo</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header>
+        <div class="title">sessiondo</div>
+        <div class="actions">
+          <button id="btn-back" class="hidden" type="button">← 返回</button>
+          <button id="tab-conversations" class="tab active" type="button">首页</button>
+          <button id="tab-settings" class="tab" type="button">设置</button>
+        </div>
+      </header>
+      <main>
+        <div id="view-conversations" class="view view-conversations">
+          <div class="home">
+            <div class="home-toolbar">
+              <div class="stats-row">
+                <div class="stat-pill" title="总对话数">
+                  <span class="stat-label">总</span>
+                  <span id="stat-total" class="stat-value">0</span>
+                </div>
+                <div class="stat-pill" title="今日新增">
+                  <span class="stat-label">今日</span>
+                  <span id="stat-today" class="stat-value">0</span>
+                </div>
+              </div>
+              <div class="source-tabs">
+                <button id="source-local" class="seg active" type="button">本地</button>
+                <button id="source-chatgpt-cloud" class="seg" type="button">ChatGPT 云端</button>
+                <button id="source-chatgpt-refresh" class="seg hidden" type="button">刷新云端</button>
+              </div>
+            </div>
+            <div id="cloud-hint" class="note hidden">
+              提示：请先打开并登录 <b>chatgpt.com</b>（设置页授予权限并开启 ChatGPT），然后刷新 ChatGPT 页面一次。
+            </div>
+            <div class="searchbar">
+              <input id="search" type="search" placeholder="搜索对话标题或内容…" />
+            </div>
+            <div id="bulk" class="bulk hidden">
+              <div class="bulk-left">
+                已选 <span id="bulk-count" class="bulk-count">0</span> 条
+              </div>
+              <div class="bulk-actions">
+                <button id="bulk-select-all" type="button">全选当前</button>
+                <button id="bulk-clear" type="button">清空</button>
+                <button id="bulk-delete" class="danger" type="button">删除</button>
+                <button id="bulk-export-md" type="button">导出 Markdown</button>
+                <button id="bulk-export-json" type="button">导出 JSON</button>
+              </div>
+            </div>
+            <div id="list" class="cards"></div>
+          </div>
+          <section class="detail">
+            <div id="detail" class="empty">请选择一个对话。</div>
+          </section>
+        </div>
+        <div id="view-settings" class="view view-settings hidden">
+          <div class="settings">
+            <div class="card">
+              <h2 class="card-title">基础设置</h2>
+              <label class="field">
+                <input id="set-auto-capture" type="checkbox" />
+                <span>自动采集（默认开启）</span>
+              </label>
+              <label class="field">
+                <input id="set-floating-badge" type="checkbox" />
+                <span>悬浮提示（默认开启）</span>
+              </label>
+              <label class="field row">
+                <span class="label">默认导出格式</span>
+                <select id="set-export-format">
+                  <option value="md">Markdown</option>
+                  <option value="json">JSON</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="card">
+              <h2 class="card-title">站点启用与权限</h2>
+              <div id="platforms" class="platforms"></div>
+              <div class="note">提示：授予/撤销权限后，已打开的页面可能需要刷新才会生效。</div>
+            </div>
+
+            <div class="card">
+              <h2 class="card-title">标签管理</h2>
+              <div class="row" style="gap:8px; margin-bottom:10px">
+                <input id="tag-new-name" type="text" placeholder="新标签名（最多 20 个）" style="flex:1" />
+                <button id="tag-add" type="button">添加</button>
+              </div>
+              <div id="tag-list" class="tag-list"></div>
+            </div>
+
+            <div class="card">
+              <h2 class="card-title">数据管理</h2>
+              <div class="row" style="gap:8px">
+                <button id="btn-refresh" type="button">刷新</button>
+                <button id="btn-seed" type="button">插入示例数据</button>
+                <button id="btn-clear" class="danger" type="button">清空数据</button>
+              </div>
+              <div class="note">提示：清空数据仅影响本机本地存储，不会影响原站点对话。</div>
+            </div>
+          </div>
+        </div>
+      </main>
+      <div id="status" class="status">就绪</div>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>
