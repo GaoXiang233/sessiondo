@@ -13,7 +13,7 @@
   "background": {
     "service_worker": "background/service-worker.js"
   },
-  "permissions": ["storage", "downloads", "permissions", "sidePanel", "scripting"],
+  "permissions": ["storage", "downloads", "sidePanel", "scripting"],
   "optional_host_permissions": [
     "https://chat.openai.com/*",
     "https://chatgpt.com/*",

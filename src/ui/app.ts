@@ -81,6 +81,48 @@ function setStatus(text: string) {
   ui.status.textContent = text;
 }
 
+const LOG_PREFIX = "[sessiondo]";
+
+function logInfo(...args: unknown[]): void {
+  console.info(`${LOG_PREFIX} [INFO]`, ...args);
+}
+
+function logWarn(...args: unknown[]): void {
+  console.warn(`${LOG_PREFIX} [WARN]`, ...args);
+}
+
+function logError(...args: unknown[]): void {
+  console.error(`${LOG_PREFIX} [ERROR]`, ...args);
+}
+
+function formatError(e: unknown): { message: string; stack?: string; details?: string } {
+  if (e instanceof Error) {
+    return {
+      message: e.message,
+      stack: e.stack,
+      details: `${e.name}: ${e.message}`
+    };
+  }
+  if (typeof e === "string") {
+    return { message: e, details: e };
+  }
+  try {
+    return {
+      message: String(e),
+      details: JSON.stringify(e, null, 2)
+    };
+  } catch {
+    return { message: String(e), details: String(e) };
+  }
+}
+
+function getChromeLastError(): string | null {
+  if (chrome.runtime.lastError) {
+    return chrome.runtime.lastError.message ?? "Unknown chrome.runtime.lastError";
+  }
+  return null;
+}
+
 function refreshBulkBar() {
   const count = selectedConversationIds.size;
   const isCloud = dataSource === "chatgpt_cloud";
@@ -1278,59 +1320,145 @@ const PLATFORM_CONFIGS: PlatformConfig[] = [
 ];
 
 function permissionsContains(origins: string[]): Promise<boolean> {
-  return new Promise((resolve) => {
-    chrome.permissions.contains({ origins }, (result) => resolve(Boolean(result)));
+  return new Promise((resolve, reject) => {
+    logInfo("[permissionsContains] Checking permissions for origins:", origins);
+    try {
+      chrome.permissions.contains({ origins }, (result) => {
+        const chromeError = getChromeLastError();
+        if (chromeError) {
+          logError("[permissionsContains] chrome.runtime.lastError:", chromeError);
+          logError("[permissionsContains] Origins:", origins);
+          reject(new Error(`权限检查失败: ${chromeError}`));
+          return;
+        }
+        logInfo("[permissionsContains] Result:", result, "for origins:", origins);
+        resolve(Boolean(result));
+      });
+    } catch (e) {
+      const err = formatError(e);
+      logError("[permissionsContains] Exception:", err.details);
+      logError("[permissionsContains] Stack:", err.stack);
+      logError("[permissionsContains] Origins:", origins);
+      reject(new Error(`权限检查异常: ${err.message}`));
+    }
   });
 }
 
 function permissionsRequest(origins: string[]): Promise<boolean> {
-  return new Promise((resolve) => {
-    chrome.permissions.request({ origins }, (granted) => resolve(Boolean(granted)));
+  return new Promise((resolve, reject) => {
+    logInfo("[permissionsRequest] Requesting permissions for origins:", origins);
+    try {
+      chrome.permissions.request({ origins }, (granted) => {
+        const chromeError = getChromeLastError();
+        if (chromeError) {
+          logError("[permissionsRequest] chrome.runtime.lastError:", chromeError);
+          logError("[permissionsRequest] Origins:", origins);
+          reject(new Error(`权限请求失败: ${chromeError}`));
+          return;
+        }
+        logInfo("[permissionsRequest] Result:", granted ? "已授权" : "已拒绝", "for origins:", origins);
+        resolve(Boolean(granted));
+      });
+    } catch (e) {
+      const err = formatError(e);
+      logError("[permissionsRequest] Exception:", err.details);
+      logError("[permissionsRequest] Stack:", err.stack);
+      logError("[permissionsRequest] Origins:", origins);
+      reject(new Error(`权限请求异常: ${err.message}`));
+    }
   });
 }
 
 function permissionsRemove(origins: string[]): Promise<boolean> {
-  return new Promise((resolve) => {
-    chrome.permissions.remove({ origins }, (removed) => resolve(Boolean(removed)));
+  return new Promise((resolve, reject) => {
+    logInfo("[permissionsRemove] Removing permissions for origins:", origins);
+    try {
+      chrome.permissions.remove({ origins }, (removed) => {
+        const chromeError = getChromeLastError();
+        if (chromeError) {
+          logError("[permissionsRemove] chrome.runtime.lastError:", chromeError);
+          logError("[permissionsRemove] Origins:", origins);
+          reject(new Error(`权限撤销失败: ${chromeError}`));
+          return;
+        }
+        logInfo("[permissionsRemove] Result:", removed ? "已撤销" : "未撤销", "for origins:", origins);
+        resolve(Boolean(removed));
+      });
+    } catch (e) {
+      const err = formatError(e);
+      logError("[permissionsRemove] Exception:", err.details);
+      logError("[permissionsRemove] Stack:", err.stack);
+      logError("[permissionsRemove] Origins:", origins);
+      reject(new Error(`权限撤销异常: ${err.message}`));
+    }
   });
 }
 
 async function refreshSettingsUI() {
   setStatus("读取设置中…");
+  logInfo("[refreshSettingsUI] Starting to refresh settings UI");
 
-  // 确保默认设置被写入，避免首次打开设置页时存储为空
-  await updateSettings({});
-  const settings = await getSettings();
+  try {
+    await updateSettings({});
+    const settings = await getSettings();
+    logInfo("[refreshSettingsUI] Loaded settings:", {
+      autoCaptureEnabled: settings.autoCaptureEnabled,
+      floatingBadgeEnabled: settings.floatingBadgeEnabled,
+      exportDefaultFormat: settings.exportDefaultFormat,
+      themeMode: settings.themeMode,
+      filenamePattern: settings.filenamePattern
+    });
 
-  ui.setAutoCapture.checked = settings.autoCaptureEnabled;
-  ui.setFloatingBadge.checked = settings.floatingBadgeEnabled;
-  ui.setExportFormat.value = settings.exportDefaultFormat;
+    ui.setAutoCapture.checked = settings.autoCaptureEnabled;
+    ui.setFloatingBadge.checked = settings.floatingBadgeEnabled;
+    ui.setExportFormat.value = settings.exportDefaultFormat;
 
-  const permissionStates = await Promise.all(
-    PLATFORM_CONFIGS.map(async (p) => {
-      const granted = await permissionsContains([p.origin]);
-      return { platform: p.platform, granted };
-    })
-  );
-  const permissionByPlatform = new Map(permissionStates.map((p) => [p.platform, p.granted] as const));
+    if (ui.setTheme) {
+      ui.setTheme.value = settings.themeMode;
+      logInfo("[refreshSettingsUI] Theme mode set to:", settings.themeMode);
+    }
+    if (ui.setFilenamePattern) {
+      updateFilenamePatternFromSettings(settings.filenamePattern);
+    }
 
-  ui.platforms.innerHTML = PLATFORM_CONFIGS.map((p) => {
-    const enabled = Boolean(settings.enabledPlatforms[p.platform]);
-    const granted = Boolean(permissionByPlatform.get(p.platform));
-    const badge = granted ? "已授权" : "未授权";
-    const enableText = enabled ? "已启用" : "已停用";
-    const buttonText = granted ? "撤销权限" : "授予权限";
-    const buttonClass = granted ? "danger" : "";
+    logInfo("[refreshSettingsUI] Checking permissions for all platforms...");
+    const permissionStates = await Promise.all(
+      PLATFORM_CONFIGS.map(async (p) => {
+        try {
+          const granted = await permissionsContains([p.origin]);
+          logInfo(`[refreshSettingsUI] Platform ${p.platform} permission:`, granted ? "已授权" : "未授权");
+          return { platform: p.platform, granted, error: null };
+        } catch (e) {
+          const err = formatError(e);
+          logError(`[refreshSettingsUI] Failed to check permission for ${p.platform}:`, err.details);
+          logError(`[refreshSettingsUI] Error stack:`, err.stack);
+          return { platform: p.platform, granted: false, error: err.message };
+        }
+      })
+    );
+    const permissionByPlatform = new Map(permissionStates.map((p) => [p.platform, p.granted] as const));
+    const permissionErrors = new Map(permissionStates.filter((p) => p.error).map((p) => [p.platform, p.error] as const));
 
-    return `
+    ui.platforms.innerHTML = PLATFORM_CONFIGS.map((p) => {
+      const enabled = Boolean(settings.enabledPlatforms[p.platform]);
+      const granted = Boolean(permissionByPlatform.get(p.platform));
+      const error = permissionErrors.get(p.platform);
+      const badge = error ? `错误: ${error.slice(0, 20)}` : granted ? "已授权" : "未授权";
+      const enableText = enabled ? "已启用" : "已停用";
+      const buttonText = granted ? "撤销权限" : "授予权限";
+      const buttonClass = granted ? "danger" : "";
+      const badgeClass = error ? "danger" : granted ? "success" : "";
+
+      return `
       <div class="platform-row" data-platform="${p.platform}">
         <div>
           <div class="row">
             <div style="font-weight:700">${p.label}</div>
-            <span class="chip">${badge}</span>
+            <span class="chip ${badgeClass}">${badge}</span>
             <span class="chip">${enableText}</span>
           </div>
           <div class="meta">${p.origin}</div>
+          ${error ? `<div class="note danger" style="margin-top:6px">错误: ${error}</div>` : ""}
         </div>
         <div class="right">
           <label class="row" style="gap:8px">
@@ -1341,40 +1469,76 @@ async function refreshSettingsUI() {
         </div>
       </div>
     `;
-  }).join("");
+    }).join("");
 
-  for (const row of Array.from(ui.platforms.querySelectorAll<HTMLDivElement>(".platform-row"))) {
-    const platform = row.dataset.platform as Platform | undefined;
-    if (!platform) continue;
+    for (const row of Array.from(ui.platforms.querySelectorAll<HTMLDivElement>(".platform-row"))) {
+      const platform = row.dataset.platform as Platform | undefined;
+      if (!platform) continue;
 
-    const cfg = PLATFORM_CONFIGS.find((c) => c.platform === platform);
-    if (!cfg) continue;
+      const cfg = PLATFORM_CONFIGS.find((c) => c.platform === platform);
+      if (!cfg) continue;
 
-    const enabledToggle = row.querySelector<HTMLInputElement>("input.platform-enabled");
-    const permButton = row.querySelector<HTMLButtonElement>("button.platform-permission");
+      const enabledToggle = row.querySelector<HTMLInputElement>("input.platform-enabled");
+      const permButton = row.querySelector<HTMLButtonElement>("button.platform-permission");
 
-    if (enabledToggle) {
-      enabledToggle.addEventListener("change", async () => {
-        await updateSettings({ enabledPlatforms: { [platform]: enabledToggle.checked } as Partial<Record<Platform, boolean>> });
-        setStatus("已保存设置");
-        await refreshSettingsUI();
-      });
+      if (enabledToggle) {
+        enabledToggle.addEventListener("change", async () => {
+          logInfo(`[refreshSettingsUI] Toggling platform ${platform} to:`, enabledToggle.checked);
+          try {
+            await updateSettings({ enabledPlatforms: { [platform]: enabledToggle.checked } as Partial<Record<Platform, boolean>> });
+            setStatus("已保存设置");
+            showToast(`已${enabledToggle.checked ? "启用" : "停用"} ${platformLabel(platform)}`, "success");
+            await refreshSettingsUI();
+          } catch (e) {
+            const err = formatError(e);
+            logError("[refreshSettingsUI] Failed to update platform settings:", err.details);
+            logError("[refreshSettingsUI] Stack:", err.stack);
+            setStatus(`设置保存失败: ${err.message}`);
+            showToast("设置保存失败", "error");
+          }
+        });
+      }
+
+      if (permButton) {
+        permButton.addEventListener("click", async () => {
+          logInfo(`[refreshSettingsUI] Permission button clicked for ${platform}`);
+          try {
+            const granted = await permissionsContains([cfg.origin]);
+            logInfo(`[refreshSettingsUI] Current permission status for ${platform}:`, granted ? "已授权" : "未授权");
+
+            if (!granted) {
+              logInfo(`[refreshSettingsUI] Requesting permission for ${platform}...`);
+              const ok = await permissionsRequest([cfg.origin]);
+              if (ok) {
+                setStatus("已授予权限");
+                showToast(`已授权 ${platformLabel(platform)}`, "success");
+              } else {
+                setStatus("已取消授权请求");
+                showToast(`已取消 ${platformLabel(platform)} 授权`, "warning");
+              }
+            } else {
+              logInfo(`[refreshSettingsUI] Removing permission for ${platform}...`);
+              const ok = await permissionsRemove([cfg.origin]);
+              if (ok) {
+                setStatus("已撤销权限");
+                showToast(`已撤销 ${platformLabel(platform)} 权限`, "success");
+              } else {
+                setStatus("撤销失败（可能被浏览器拒绝）");
+                showToast(`撤销 ${platformLabel(platform)} 权限失败`, "error");
+              }
+            }
+            await refreshSettingsUI();
+          } catch (e) {
+            const err = formatError(e);
+            logError("[refreshSettingsUI] Permission operation failed:", err.details);
+            logError("[refreshSettingsUI] Stack:", err.stack);
+            logError("[refreshSettingsUI] Platform:", platform);
+            setStatus(`权限操作失败: ${err.message}`);
+            showToast("权限操作失败，请查看控制台日志", "error");
+          }
+        });
+      }
     }
-
-    if (permButton) {
-      permButton.addEventListener("click", async () => {
-        const granted = await permissionsContains([cfg.origin]);
-        if (!granted) {
-          const ok = await permissionsRequest([cfg.origin]);
-          setStatus(ok ? "已授予权限" : "已取消授权请求");
-        } else {
-          const ok = await permissionsRemove([cfg.origin]);
-          setStatus(ok ? "已撤销权限" : "撤销失败（可能被浏览器拒绝）");
-        }
-        await refreshSettingsUI();
-      });
-    }
-  }
 
   const tags = await listTags();
   ui.tagList.innerHTML =
@@ -1411,20 +1575,37 @@ async function refreshSettingsUI() {
         await refreshSettingsUI();
         await refresh({ silent: true });
       } catch (e) {
-        setStatus(e instanceof Error ? e.message : String(e));
+        const err = formatError(e);
+        logError("[refreshSettingsUI] Failed to rename tag:", err.details);
+        logError("[refreshSettingsUI] Stack:", err.stack);
+        setStatus(err.message);
       }
     });
 
     btnDelete?.addEventListener("click", async () => {
       if (!confirm("确认删除该标签？（会从所有对话中移除）")) return;
-      await deleteTag(tagId);
-      setStatus("已删除标签");
-      await refreshSettingsUI();
-      await refresh({ silent: true });
+      try {
+        await deleteTag(tagId);
+        setStatus("已删除标签");
+        await refreshSettingsUI();
+        await refresh({ silent: true });
+      } catch (e) {
+        const err = formatError(e);
+        logError("[refreshSettingsUI] Failed to delete tag:", err.details);
+        logError("[refreshSettingsUI] Stack:", err.stack);
+        setStatus(err.message);
+      }
     });
   }
 
   setStatus("就绪");
+  } catch (e) {
+    const err = formatError(e);
+    logError("[refreshSettingsUI] Unexpected error:", err.details);
+    logError("[refreshSettingsUI] Stack:", err.stack);
+    setStatus(`设置加载失败: ${err.message}`);
+    showToast("设置加载失败，请查看控制台日志", "error");
+  }
 }
 
 ui.tabConversations.addEventListener("click", () => setActiveView("conversations"));
