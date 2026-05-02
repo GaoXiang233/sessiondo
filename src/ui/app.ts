@@ -17,10 +17,18 @@ import type { BulkExportFormat } from "../shared/bulkExport";
 import { addConversationExportToZip, createBulkExportZip, makeBulkExportZipFileName } from "../shared/bulkExport";
 import { CHATGPT_CLOUD_TOKEN_STORAGE_KEY, type ChatGptCloudTokenRecord } from "../shared/chatgptCloud";
 import { chatGptConversationToRecords, type ChatGptConversationRaw } from "../shared/chatgptTransform";
-import { conversationToJson, conversationToMarkdown, makeExportFileName } from "../shared/export";
+import {
+  conversationToJson,
+  conversationToMarkdown,
+  conversationToText,
+  formatToContent,
+  formatToMimeType,
+  makeExportFileName
+} from "../shared/export";
 import { normalizeForId, stableId } from "../shared/hash";
 import { matchConversation, normalizeForSearch } from "../shared/search";
-import { getSettings, updateSettings } from "../shared/settings";
+import { applyTheme, getSettings, setupThemeListener, updateSettings } from "../shared/settings";
+import type { ExportFormat, SortDirection, SortField, ThemeMode, FilterType } from "../shared/settings";
 import type { ConversationRecord, MessageRecord, Platform, TagRecord } from "../shared/types";
 
 const ui = {
@@ -46,6 +54,7 @@ const ui = {
   bulkDelete: document.getElementById("bulk-delete") as HTMLButtonElement,
   bulkExportMd: document.getElementById("bulk-export-md") as HTMLButtonElement,
   bulkExportJson: document.getElementById("bulk-export-json") as HTMLButtonElement,
+  bulkExportTxt: document.getElementById("bulk-export-txt") as HTMLButtonElement,
   btnRefresh: document.getElementById("btn-refresh") as HTMLButtonElement,
   btnSeed: document.getElementById("btn-seed") as HTMLButtonElement,
   btnClear: document.getElementById("btn-clear") as HTMLButtonElement,
@@ -55,7 +64,17 @@ const ui = {
   platforms: document.getElementById("platforms") as HTMLDivElement,
   tagNewName: document.getElementById("tag-new-name") as HTMLInputElement,
   btnTagAdd: document.getElementById("tag-add") as HTMLButtonElement,
-  tagList: document.getElementById("tag-list") as HTMLDivElement
+  tagList: document.getElementById("tag-list") as HTMLDivElement,
+  btnTheme: document.getElementById("btn-theme") as HTMLButtonElement,
+  themeMenu: document.getElementById("theme-menu") as HTMLDivElement,
+  themeIcon: document.getElementById("theme-icon") as HTMLSpanElement,
+  sortSelect: document.getElementById("sort-select") as HTMLSelectElement,
+  sortDirToggle: document.getElementById("sort-dir-toggle") as HTMLButtonElement,
+  toastContainer: document.getElementById("toast-container") as HTMLDivElement,
+  setTheme: document.getElementById("set-theme") as HTMLSelectElement,
+  setFilenamePattern: document.getElementById("set-filename-pattern") as HTMLSelectElement,
+  customFilenameRow: document.getElementById("custom-filename-row") as HTMLDivElement,
+  customFilenamePattern: document.getElementById("custom-filename-pattern") as HTMLInputElement
 };
 
 function setStatus(text: string) {
@@ -72,7 +91,108 @@ function refreshBulkBar() {
   ui.bulkDelete.disabled = count === 0 || isCloud;
   ui.bulkExportMd.disabled = count === 0;
   ui.bulkExportJson.disabled = count === 0;
+  ui.bulkExportTxt.disabled = count === 0;
   ui.bulkSelectAll.disabled = lastVisibleConversationIds.length === 0;
+}
+
+let toastTimer: number | null = null;
+
+function showToast(message: string, type: "success" | "error" | "warning" | "info" = "info") {
+  if (toastTimer != null) {
+    window.clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+
+  const existing = ui.toastContainer?.querySelector(".toast");
+  if (existing) existing.remove();
+
+  if (!ui.toastContainer) return;
+
+  const toast = document.createElement("div");
+  toast.className = `toast ${type}`;
+  const icon = document.createElement("div");
+  icon.className = "toast-icon";
+  toast.appendChild(icon);
+  const text = document.createElement("span");
+  text.textContent = message;
+  toast.appendChild(text);
+
+  ui.toastContainer.appendChild(toast);
+
+  toastTimer = window.setTimeout(() => {
+    toast.style.animation = "toastIn 200ms ease-out reverse";
+    window.setTimeout(() => toast.remove(), 200);
+  }, 3000);
+}
+
+function updateThemeIcon(themeMode: ThemeMode) {
+  if (!ui.themeIcon) return;
+  if (themeMode === "light") {
+    ui.themeIcon.textContent = "☀️";
+  } else if (themeMode === "dark") {
+    ui.themeIcon.textContent = "🌙";
+  } else {
+    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    ui.themeIcon.textContent = prefersDark ? "🌙" : "☀️";
+  }
+}
+
+async function setThemeMode(themeMode: ThemeMode) {
+  await updateSettings({ themeMode });
+  applyTheme(themeMode);
+  updateThemeIcon(themeMode);
+  if (ui.setTheme) {
+    ui.setTheme.value = themeMode;
+  }
+  showToast(`已切换为${themeMode === "light" ? "浅色" : themeMode === "dark" ? "深色" : "跟随系统"}主题`, "info");
+}
+
+function sortConversations(conversations: ConversationRecord[]): ConversationRecord[] {
+  return [...conversations].sort((a, b) => {
+    let comparison = 0;
+
+    switch (currentSortField) {
+      case "updatedAt":
+        comparison = (a.updatedAt || 0) - (b.updatedAt || 0);
+        break;
+      case "createdAt":
+        comparison = (a.createdAt || 0) - (b.createdAt || 0);
+        break;
+      case "title":
+        comparison = (a.title || "").localeCompare(b.title || "", "zh-CN");
+        break;
+      case "messageCount":
+        comparison = (a.messageCount || 0) - (b.messageCount || 0);
+        break;
+    }
+
+    return currentSortDirection === "desc" ? -comparison : comparison;
+  });
+}
+
+function filterConversations(conversations: ConversationRecord[]): ConversationRecord[] {
+  if (currentFilter === "all") return conversations;
+
+  return conversations.filter((c) => {
+    if (currentFilter === "favorite") {
+      return c.isFavorite;
+    }
+    return c.platform === currentFilter;
+  });
+}
+
+function updateSortUI() {
+  if (!ui.sortSelect) return;
+  const value = `${currentSortField}:${currentSortDirection}`;
+  ui.sortSelect.value = value;
+}
+
+function parseSortValue(value: string): { field: SortField; direction: SortDirection } {
+  const [field, direction] = value.split(":");
+  return {
+    field: (field as SortField) || "updatedAt",
+    direction: (direction as SortDirection) || "desc"
+  };
 }
 
 function formatTime(ms: number): string {
@@ -103,6 +223,11 @@ type ChatGptCloudConversationItem = {
 let cachedChatgptCloudConversations: ChatGptCloudConversationItem[] = [];
 let chatgptCloudLoading: Promise<void> | null = null;
 let chatgptCloudOrigin: string | null = null;
+
+let currentSortField: SortField = "updatedAt";
+let currentSortDirection: SortDirection = "desc";
+let currentFilter: FilterType = "all";
+let currentFilenamePattern: string = "sessiondo_{platform}_{date}_{title}";
 
 function platformLabel(p: Platform): string {
   if (p === "chatgpt") return "ChatGPT";
@@ -518,11 +643,13 @@ async function renderListAsync() {
   const token = ++listRenderToken;
   const keywordRaw = ui.search.value || "";
   const keywordNorm = keywordRaw.trim() ? normalizeForSearch(keywordRaw) : "";
-  const total = cachedConversations.length;
+
+  const filteredConversations = filterConversations(cachedConversations);
+  const sortedConversations = sortConversations(filteredConversations);
 
   const items: Array<{ conv: ConversationRecord; match: ReturnType<typeof matchConversation> | null; preview: string }> = [];
 
-  for (const c of cachedConversations) {
+  for (const c of sortedConversations) {
     if (token !== listRenderToken) return;
 
     if (!keywordNorm) {
@@ -863,6 +990,7 @@ async function renderDetail(conversationId: string) {
       <button id="btn-delete" class="danger" type="button">删除</button>
       <button id="btn-export-md" type="button">导出 Markdown</button>
       <button id="btn-export-json" type="button">导出 JSON</button>
+      <button id="btn-export-txt" type="button">导出 TXT</button>
     </div>
     <div>
       ${messages
@@ -926,26 +1054,26 @@ async function renderDetail(conversationId: string) {
 
   const btnExportMd = ui.detail.querySelector<HTMLButtonElement>("#btn-export-md");
   const btnExportJson = ui.detail.querySelector<HTMLButtonElement>("#btn-export-json");
+  const btnExportTxt = ui.detail.querySelector<HTMLButtonElement>("#btn-export-txt");
 
-  btnExportMd?.addEventListener("click", async () => {
+  async function exportSingle(format: ExportFormat) {
     try {
-      const md = conversationToMarkdown(conversationSnapshot, messages);
-      await downloadTextFile(makeExportFileName(conversationSnapshot, "md"), "text/markdown;charset=utf-8", md);
-      setStatus("已开始下载（Markdown）");
+      const content = formatToContent(format, conversationSnapshot, messages);
+      const mimeType = formatToMimeType(format);
+      const filename = makeExportFileName(conversationSnapshot, format, currentFilenamePattern);
+      await downloadTextFile(filename, mimeType, content);
+      const formatLabel = format === "md" ? "Markdown" : format === "json" ? "JSON" : "TXT";
+      setStatus(`已开始下载（${formatLabel}）`);
+      showToast(`导出成功：${filename}`, "success");
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
+      showToast("导出失败", "error");
     }
-  });
+  }
 
-  btnExportJson?.addEventListener("click", async () => {
-    try {
-      const json = conversationToJson(conversationSnapshot, messages);
-      await downloadTextFile(makeExportFileName(conversationSnapshot, "json"), "application/json;charset=utf-8", json);
-      setStatus("已开始下载（JSON）");
-    } catch (e) {
-      setStatus(e instanceof Error ? e.message : String(e));
-    }
-  });
+  btnExportMd?.addEventListener("click", () => void exportSingle("md"));
+  btnExportJson?.addEventListener("click", () => void exportSingle("json"));
+  btnExportTxt?.addEventListener("click", () => void exportSingle("txt"));
 
   const noteEl = ui.detail.querySelector<HTMLTextAreaElement>("#conv-note");
   const btnSaveNote = ui.detail.querySelector<HTMLButtonElement>("#btn-save-note");
@@ -1139,8 +1267,6 @@ chrome.runtime.onMessage.addListener((msg) => {
     scheduleBackgroundRefresh();
   }
 });
-
-void refresh();
 
 type PlatformConfig = { platform: Platform; label: string; origin: string };
 
@@ -1337,3 +1463,219 @@ ui.tagNewName.addEventListener("keydown", (e) => {
     ui.btnTagAdd.click();
   }
 });
+
+if (ui.btnTheme && ui.themeMenu) {
+  ui.btnTheme.addEventListener("click", (e) => {
+    e.stopPropagation();
+    ui.themeMenu.classList.toggle("hidden");
+  });
+
+  document.addEventListener("click", () => {
+    ui.themeMenu.classList.add("hidden");
+  });
+
+  ui.themeMenu.addEventListener("click", (e) => {
+    e.stopPropagation();
+  });
+
+  for (const btn of Array.from(ui.themeMenu.querySelectorAll<HTMLButtonElement>("button[data-theme]"))) {
+    btn.addEventListener("click", async () => {
+      const theme = btn.dataset.theme as ThemeMode;
+      if (theme === "light" || theme === "dark" || theme === "system") {
+        await setThemeMode(theme);
+      }
+      ui.themeMenu.classList.add("hidden");
+    });
+  }
+}
+
+if (ui.sortSelect) {
+  ui.sortSelect.addEventListener("change", () => {
+    const { field, direction } = parseSortValue(ui.sortSelect.value);
+    currentSortField = field;
+    currentSortDirection = direction;
+    scheduleRenderList();
+  });
+}
+
+if (ui.sortDirToggle) {
+  ui.sortDirToggle.addEventListener("click", () => {
+    currentSortDirection = currentSortDirection === "asc" ? "desc" : "asc";
+    updateSortUI();
+    scheduleRenderList();
+  });
+}
+
+function setupFilterChips() {
+  const filterBar = document.querySelector<HTMLDivElement>(".filter-bar");
+  if (!filterBar) return;
+
+  const chips = Array.from(filterBar.querySelectorAll<HTMLButtonElement>(".filter-chip[data-filter]"));
+  for (const chip of chips) {
+    chip.addEventListener("click", () => {
+      const filter = chip.dataset.filter as FilterType;
+      if (!filter) return;
+
+      for (const c of chips) {
+        c.classList.toggle("active", c === chip);
+      }
+
+      currentFilter = filter;
+      scheduleRenderList();
+    });
+  }
+}
+
+setupFilterChips();
+
+function createBulkExportZipWithPattern(
+  items: Array<{ conversation: ConversationRecord; messages: MessageRecord[] }>,
+  format: BulkExportFormat
+): JSZip {
+  return createBulkExportZip(items, format, currentFilenamePattern);
+}
+
+async function exportSelectedConversationsWithPattern(format: BulkExportFormat) {
+  if (dataSource === "chatgpt_cloud") {
+    await exportSelectedChatgptCloudConversations(format);
+    return;
+  }
+
+  const ids = Array.from(selectedConversationIds);
+  if (ids.length === 0) return;
+
+  try {
+    setStatus(`导出中：0/${ids.length}`);
+
+    const items: Array<{ conversation: ConversationRecord; messages: MessageRecord[] }> = [];
+    for (let i = 0; i < ids.length; i += 1) {
+      const id = ids[i];
+      setStatus(`读取对话：${i + 1}/${ids.length}`);
+      const conversation = await getConversation(id);
+      if (!conversation) continue;
+      const messages = await listMessages(id);
+      items.push({ conversation, messages });
+    }
+
+    if (items.length === 0) {
+      setStatus("没有可导出的对话。");
+      return;
+    }
+
+    setStatus("打包中…");
+    const zip = createBulkExportZipWithPattern(items, format);
+    const blob = await zip.generateAsync({
+      type: "blob",
+      compression: "DEFLATE",
+      compressionOptions: { level: 9 }
+    });
+    await downloadBlobFile(makeBulkExportZipFileName(format, items.length), blob);
+    setStatus(`已开始下载（${items.length} 个对话）`);
+    showToast(`批量导出成功：${items.length} 个对话`, "success");
+  } catch (e) {
+    setStatus(e instanceof Error ? e.message : String(e));
+    showToast("批量导出失败", "error");
+  }
+}
+
+ui.bulkExportTxt.addEventListener("click", () => void exportSelectedConversationsWithPattern("txt"));
+
+function updateFilenamePatternFromSettings(pattern: string) {
+  if (!ui.setFilenamePattern) return;
+
+  if (pattern === "sessiondo_{platform}_{date}_{title}") {
+    ui.setFilenamePattern.value = "default";
+  } else if (pattern === "{date}_{title}") {
+    ui.setFilenamePattern.value = "date_title";
+  } else if (pattern === "{title}") {
+    ui.setFilenamePattern.value = "title";
+  } else {
+    ui.setFilenamePattern.value = "custom";
+    if (ui.customFilenamePattern) {
+      ui.customFilenamePattern.value = pattern;
+    }
+  }
+
+  if (ui.customFilenameRow) {
+    ui.customFilenameRow.classList.toggle("hidden", ui.setFilenamePattern.value !== "custom");
+  }
+
+  currentFilenamePattern = pattern;
+}
+
+if (ui.setFilenamePattern) {
+  ui.setFilenamePattern.addEventListener("change", async () => {
+    let pattern = currentFilenamePattern;
+
+    switch (ui.setFilenamePattern.value) {
+      case "default":
+        pattern = "sessiondo_{platform}_{date}_{title}";
+        break;
+      case "date_title":
+        pattern = "{date}_{title}";
+        break;
+      case "title":
+        pattern = "{title}";
+        break;
+      case "custom":
+        pattern = ui.customFilenamePattern?.value || currentFilenamePattern;
+        break;
+    }
+
+    if (ui.customFilenameRow) {
+      ui.customFilenameRow.classList.toggle("hidden", ui.setFilenamePattern.value !== "custom");
+    }
+
+    currentFilenamePattern = pattern;
+    await updateSettings({ filenamePattern: pattern });
+    showToast("文件名格式已保存", "success");
+  });
+}
+
+if (ui.customFilenamePattern) {
+  ui.customFilenamePattern.addEventListener("change", async () => {
+    const pattern = ui.customFilenamePattern.value || "{title}";
+    currentFilenamePattern = pattern;
+    await updateSettings({ filenamePattern: pattern });
+    showToast("文件名格式已保存", "success");
+  });
+}
+
+if (ui.setTheme) {
+  ui.setTheme.addEventListener("change", async () => {
+    const theme = ui.setTheme.value as ThemeMode;
+    if (theme === "light" || theme === "dark" || theme === "system") {
+      await setThemeMode(theme);
+    }
+  });
+}
+
+if (ui.setExportFormat) {
+  ui.setExportFormat.addEventListener("change", async () => {
+    const value = ui.setExportFormat.value as ExportFormat;
+    await updateSettings({ exportDefaultFormat: value });
+    setStatus("已保存设置");
+  });
+}
+
+async function initApp() {
+  const settings = await getSettings();
+
+  applyTheme(settings.themeMode);
+  updateThemeIcon(settings.themeMode);
+  if (ui.setTheme) {
+    ui.setTheme.value = settings.themeMode;
+  }
+
+  currentSortField = settings.defaultSortField;
+  currentSortDirection = settings.defaultSortDirection;
+  updateSortUI();
+
+  updateFilenamePatternFromSettings(settings.filenamePattern);
+
+  setupThemeListener();
+
+  void refresh();
+}
+
+void initApp();

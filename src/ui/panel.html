@@ -14,6 +14,16 @@
           <button id="btn-back" class="hidden" type="button">← 返回</button>
           <button id="tab-conversations" class="tab active" type="button">首页</button>
           <button id="tab-settings" class="tab" type="button">设置</button>
+          <div class="theme-dropdown">
+            <button id="btn-theme" class="icon-btn" type="button" title="切换主题">
+              <span id="theme-icon">🌓</span>
+            </button>
+            <div id="theme-menu" class="theme-menu hidden">
+              <button data-theme="light" type="button">☀️ 浅色</button>
+              <button data-theme="dark" type="button">🌙 深色</button>
+              <button data-theme="system" type="button">🌓 跟随系统</button>
+            </div>
+          </div>
         </div>
       </header>
       <main>
@@ -42,6 +52,29 @@
             <div class="searchbar">
               <input id="search" type="search" placeholder="搜索对话标题或内容…" />
             </div>
+            <div class="sort-bar">
+              <span class="sort-label">排序</span>
+              <select id="sort-select" class="sort-select">
+                <option value="updatedAt:desc">最近更新 ↓</option>
+                <option value="updatedAt:asc">最近更新 ↑</option>
+                <option value="createdAt:desc">创建时间 ↓</option>
+                <option value="createdAt:asc">创建时间 ↑</option>
+                <option value="title:asc">标题 A-Z</option>
+                <option value="title:desc">标题 Z-A</option>
+                <option value="messageCount:desc">消息数 ↓</option>
+                <option value="messageCount:asc">消息数 ↑</option>
+              </select>
+              <button id="sort-dir-toggle" class="sort-btn" type="button" title="切换排序方向">⇅</button>
+            </div>
+            <div class="filter-bar">
+              <span class="sort-label">筛选</span>
+              <button class="filter-chip active" data-filter="all" type="button">全部</button>
+              <button class="filter-chip" data-filter="favorite" type="button">⭐ 收藏</button>
+              <button class="filter-chip" data-filter="chatgpt" type="button">ChatGPT</button>
+              <button class="filter-chip" data-filter="claude" type="button">Claude</button>
+              <button class="filter-chip" data-filter="gemini" type="button">Gemini</button>
+              <button class="filter-chip" data-filter="deepseek" type="button">DeepSeek</button>
+            </div>
             <div id="bulk" class="bulk hidden">
               <div class="bulk-left">
                 已选 <span id="bulk-count" class="bulk-count">0</span> 条
@@ -50,8 +83,10 @@
                 <button id="bulk-select-all" type="button">全选当前</button>
                 <button id="bulk-clear" type="button">清空</button>
                 <button id="bulk-delete" class="danger" type="button">删除</button>
-                <button id="bulk-export-md" type="button">导出 Markdown</button>
-                <button id="bulk-export-json" type="button">导出 JSON</button>
+                <button id="bulk-export-md" type="button">Markdown</button>
+                <button id="bulk-export-json" type="button">JSON</button>
+                <button id="bulk-export-txt" type="button">TXT</button>
+                <button id="bulk-export-pdf" type="button">PDF</button>
               </div>
             </div>
             <div id="list" class="cards"></div>
@@ -77,8 +112,33 @@
                 <select id="set-export-format">
                   <option value="md">Markdown</option>
                   <option value="json">JSON</option>
+                  <option value="txt">Plain Text</option>
                 </select>
               </label>
+              <label class="field row">
+                <span class="label">主题模式</span>
+                <select id="set-theme">
+                  <option value="light">浅色</option>
+                  <option value="dark">深色</option>
+                  <option value="system">跟随系统</option>
+                </select>
+              </label>
+              <div class="field row">
+                <span class="label">导出文件名</span>
+                <select id="set-filename-pattern">
+                  <option value="default">默认：platform_date_title</option>
+                  <option value="date_title">date_title</option>
+                  <option value="title">仅标题</option>
+                  <option value="custom">自定义</option>
+                </select>
+              </div>
+              <div id="custom-filename-row" class="field row hidden">
+                <span class="label">自定义格式</span>
+                <input id="custom-filename-pattern" type="text" placeholder="{title}_{date}_{platform}" style="flex:1" />
+              </div>
+              <div class="note">
+                可用变量：{title} 标题、{platform} 平台、{date} 日期 (YYYYMMDD)、{time} 时间 (HHMM)、{count} 消息数
+              </div>
             </div>
 
             <div class="card">
@@ -110,6 +170,7 @@
       </main>
       <div id="status" class="status">就绪</div>
     </div>
+    <div id="toast-container" class="toast-container"></div>
     <script src="app.js"></script>
   </body>
 </html>

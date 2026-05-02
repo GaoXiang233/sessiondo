@@ -1,5 +1,7 @@
 import type { ConversationRecord, MessageRecord, Platform } from "./types";
 
+export type ExportFormat = "md" | "json" | "txt";
+
 function platformLabel(p: Platform): string {
   if (p === "chatgpt") return "ChatGPT";
   if (p === "claude") return "Claude";
@@ -23,11 +25,27 @@ function sanitizeFileNameSegment(input: string): string {
   return safe.slice(0, 80) || "未命名对话";
 }
 
-export function makeExportFileName(conversation: ConversationRecord, ext: "md" | "json"): string {
+export function makeExportFileName(
+  conversation: ConversationRecord,
+  ext: ExportFormat,
+  pattern?: string
+): string {
   const d = new Date(conversation.updatedAt || Date.now());
-  const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
+  const dateStr = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+  const timeStr = `${pad(d.getHours())}${pad(d.getMinutes())}`;
+  const platform = platformLabel(conversation.platform);
   const title = sanitizeFileNameSegment(conversation.title || "未命名对话");
-  return `sessiondo_${conversation.platform}_${stamp}_${title}.${ext}`;
+  const messageCount = conversation.messageCount ?? 0;
+
+  let baseName = pattern || "sessiondo_{platform}_{date}_{title}";
+  baseName = baseName
+    .replace(/\{title\}/gi, title)
+    .replace(/\{platform\}/gi, platform)
+    .replace(/\{date\}/gi, dateStr)
+    .replace(/\{time\}/gi, timeStr)
+    .replace(/\{count\}/gi, String(messageCount));
+
+  return `${sanitizeFileNameSegment(baseName)}.${ext}`;
 }
 
 export function conversationToMarkdown(conversation: ConversationRecord, messages: MessageRecord[]): string {
@@ -51,6 +69,56 @@ export function conversationToMarkdown(conversation: ConversationRecord, message
   return `${header}\n${body}`.trimEnd() + "\n";
 }
 
+export function conversationToText(conversation: ConversationRecord, messages: MessageRecord[]): string {
+  const title = conversation.title || "未命名对话";
+  const header = [
+    title,
+    "=".repeat(Math.min(60, title.length)),
+    `平台: ${platformLabel(conversation.platform)}`,
+    `链接: ${conversation.sourceUrl || ""}`,
+    `时间: ${formatUnixMillis(conversation.createdAt)} ~ ${formatUnixMillis(conversation.updatedAt)}`,
+    ""
+  ].join("\n");
+
+  const body = messages
+    .map((m) => {
+      const role = m.role === "assistant" ? "【AI 回复" : m.role === "user" ? "【用户提问】" : "【系统】";
+      const content = (m.content || "").trim();
+      return [role, content, "---", ""].join("\n");
+    })
+    .join("\n");
+
+  return `${header}\n${body}`.trimEnd() + "\n";
+}
+
 export function conversationToJson(conversation: ConversationRecord, messages: MessageRecord[]): string {
   return JSON.stringify({ conversation, messages }, null, 2) + "\n";
+}
+
+export function formatToContent(
+  format: ExportFormat,
+  conversation: ConversationRecord,
+  messages: MessageRecord[]
+): string {
+  switch (format) {
+    case "txt":
+      return conversationToText(conversation, messages);
+    case "json":
+      return conversationToJson(conversation, messages);
+    case "md":
+    default:
+      return conversationToMarkdown(conversation, messages);
+  }
+}
+
+export function formatToMimeType(format: ExportFormat): string {
+  switch (format) {
+    case "json":
+      return "application/json;charset=utf-8";
+    case "txt":
+      return "text/plain;charset=utf-8";
+    case "md":
+    default:
+      return "text/markdown;charset=utf-8";
+  }
 }

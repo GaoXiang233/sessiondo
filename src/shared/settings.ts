@@ -1,12 +1,24 @@
 import type { Platform } from "./types";
 
-export type ExportFormat = "md" | "json";
+export type ExportFormat = "md" | "json" | "txt";
+
+export type ThemeMode = "light" | "dark" | "system";
+
+export type SortField = "updatedAt" | "createdAt" | "title" | "messageCount";
+
+export type SortDirection = "asc" | "desc";
+
+export type FilterType = "all" | "favorite" | Platform;
 
 export interface ChatMemoSettings {
   autoCaptureEnabled: boolean;
   floatingBadgeEnabled: boolean;
   exportDefaultFormat: ExportFormat;
   enabledPlatforms: Record<Platform, boolean>;
+  themeMode: ThemeMode;
+  filenamePattern: string;
+  defaultSortField: SortField;
+  defaultSortDirection: SortDirection;
 }
 
 export type ChatMemoSettingsPatch = Partial<Omit<ChatMemoSettings, "enabledPlatforms">> & {
@@ -24,8 +36,22 @@ export const DEFAULT_SETTINGS: ChatMemoSettings = {
     claude: true,
     gemini: true,
     deepseek: true
-  }
+  },
+  themeMode: "system",
+  filenamePattern: "sessiondo_{platform}_{date}_{title}",
+  defaultSortField: "updatedAt",
+  defaultSortDirection: "desc"
 };
+
+function normalizeThemeMode(input: unknown): ThemeMode {
+  if (input === "light" || input === "dark" || input === "system") return input;
+  return DEFAULT_SETTINGS.themeMode;
+}
+
+function normalizeExportFormat(input: unknown): ExportFormat {
+  if (input === "md" || input === "json" || input === "txt") return input;
+  return DEFAULT_SETTINGS.exportDefaultFormat;
+}
 
 function normalizeSettings(input: unknown): ChatMemoSettings {
   const raw = (input && typeof input === "object" ? (input as Partial<ChatMemoSettings>) : {}) as Partial<ChatMemoSettings>;
@@ -36,13 +62,17 @@ function normalizeSettings(input: unknown): ChatMemoSettings {
   return {
     autoCaptureEnabled: raw.autoCaptureEnabled ?? DEFAULT_SETTINGS.autoCaptureEnabled,
     floatingBadgeEnabled: raw.floatingBadgeEnabled ?? DEFAULT_SETTINGS.floatingBadgeEnabled,
-    exportDefaultFormat: raw.exportDefaultFormat === "json" ? "json" : "md",
+    exportDefaultFormat: normalizeExportFormat(raw.exportDefaultFormat),
     enabledPlatforms: {
       chatgpt: enabledPlatforms.chatgpt ?? DEFAULT_SETTINGS.enabledPlatforms.chatgpt,
       claude: enabledPlatforms.claude ?? DEFAULT_SETTINGS.enabledPlatforms.claude,
       gemini: enabledPlatforms.gemini ?? DEFAULT_SETTINGS.enabledPlatforms.gemini,
       deepseek: enabledPlatforms.deepseek ?? DEFAULT_SETTINGS.enabledPlatforms.deepseek
-    }
+    },
+    themeMode: normalizeThemeMode(raw.themeMode),
+    filenamePattern: raw.filenamePattern ?? DEFAULT_SETTINGS.filenamePattern,
+    defaultSortField: raw.defaultSortField ?? DEFAULT_SETTINGS.defaultSortField,
+    defaultSortDirection: raw.defaultSortDirection ?? DEFAULT_SETTINGS.defaultSortDirection
   };
 }
 
@@ -71,4 +101,27 @@ export async function updateSettings(patch: ChatMemoSettingsPatch): Promise<Chat
   });
   await saveSettings(next);
   return next;
+}
+
+export function applyTheme(themeMode: ThemeMode): void {
+  const root = document.documentElement;
+  root.classList.remove("theme-dark", "theme-light");
+
+  if (themeMode === "system") {
+    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    if (prefersDark) {
+      root.classList.add("theme-dark");
+    }
+  } else if (themeMode === "dark") {
+    root.classList.add("theme-dark");
+  }
+}
+
+export function setupThemeListener(): void {
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", async () => {
+    const settings = await getSettings();
+    if (settings.themeMode === "system") {
+      applyTheme(settings.themeMode);
+    }
+  });
 }
